@@ -99,6 +99,8 @@ unsafe impl GraphicsExt for openxr::Vulkan {
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST,
                     view_formats: &[],
                 },
+                // Each XR frame replaces the previous contents of the swapchain image.
+                TextureUses::UNINITIALIZED,
             )
         };
         Ok(texture)

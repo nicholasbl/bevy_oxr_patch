@@ -43,6 +43,7 @@ impl Default for XrProjection {
 
 /// Marker component for an XR view. It is the backends responsibility to update this.
 #[derive(Clone, Copy, Component, ExtractComponent, Debug, Default)]
+#[extract_app(bevy_render::RenderApp)]
 #[require(Camera3d, XrTracker)]
 pub struct XrCamera(pub u32);
 
@@ -105,7 +106,7 @@ pub fn calculate_projection(near_z: f32, fov: Fov) -> Mat4 {
     //  symmetric perspective for debugging
     // let x_fov = (self.fov.angle_left.abs() + self.fov.angle_right.abs());
     // let y_fov = (self.fov.angle_up.abs() + self.fov.angle_down.abs());
-    // return Mat4::perspective_infinite_reverse_rh(y_fov, x_fov / y_fov, self.near);
+    // return proj::perspective_infinite_reverse(y_fov, x_fov / y_fov, self.near);
 
     let far_z = -1.; //   use infinite proj
                      // let far_z = self.far;
@@ -196,7 +197,7 @@ pub fn calculate_projection(near_z: f32, fov: Fov) -> Mat4 {
 mod tests {
     use std::f32::{self, consts::PI};
 
-    use bevy_math::{Mat4,Vec3A};
+    use bevy_math::{Vec3A, proj};
     use bevy_camera::{CameraProjection, PerspectiveProjection};
 
     const TEST_VALUES: &[(f32, f32)] = &[(0.5, 100.0), (50.0, 200.0)];
@@ -218,7 +219,7 @@ mod tests {
         let near = 0.1;
 
         let matrix = super::calculate_projection(near, fov);
-        let control = Mat4::perspective_infinite_reverse_rh(2. * half_fov_y, aspect, near);
+        let control = proj::perspective_infinite_reverse(2. * half_fov_y, aspect, near);
 
         assert_eq!(matrix, control);
     }
@@ -257,7 +258,7 @@ mod tests {
         let projection = XrProjection {
             near: control_proj.near,
             // Invert far and near plane to create reverse-Z far-plane perspective matrix.
-            projection_matrix: Mat4::perspective_rh(
+            projection_matrix: proj::perspective(
                 control_proj.fov,
                 control_proj.aspect_ratio,
                 control_proj.far,
