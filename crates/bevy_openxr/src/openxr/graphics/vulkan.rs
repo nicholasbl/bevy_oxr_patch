@@ -301,6 +301,19 @@ fn get_extensions(
     Ok((flags, instance_exts, device_exts))
 }
 
+// create_adapter_from_hal bypasses wgpu-core's normal adapter enumeration.
+// Mirror its indirect validation limits before handing the adapter to wgpu.
+// The validation shader uses u32 offsets and storage bindings must stay aligned.
+fn adjust_indirect_limits(limits: &mut Limits) {
+    let max = u64::from(u32::MAX);
+    let alignment = u64::from(wgpu::wgt::STORAGE_BINDING_SIZE_ALIGNMENT);
+    limits.max_buffer_size = limits.max_buffer_size.min(max);
+    limits.max_uniform_buffer_binding_size = limits.max_uniform_buffer_binding_size.min(max);
+    limits.max_storage_buffer_binding_size = limits
+        .max_storage_buffer_binding_size
+        .min(max - max % alignment);
+}
+
 fn init_from_instance_and_dev(
     vk_entry: ash::Entry,
     vk_instance: ash::Instance,
@@ -380,10 +393,11 @@ fn init_from_instance_and_dev(
         )?
     };
 
-    let Some(wgpu_exposed_adapter) = wgpu_vk_instance.expose_adapter(vk_physical_device) else {
+    let Some(mut wgpu_exposed_adapter) = wgpu_vk_instance.expose_adapter(vk_physical_device) else {
         error!("WGPU failed to provide an adapter");
         return Err(OxrError::FailedGraphicsRequirements);
     };
+    adjust_indirect_limits(&mut wgpu_exposed_adapter.capabilities.limits);
     let wgpu_features = wgpu_exposed_adapter.features;
     debug!("wgpu features: {wgpu_features:#?}");
 
@@ -418,7 +432,7 @@ fn init_from_instance_and_dev(
                 None,
                 &enabled_extensions,
                 wgpu_features,
-                &Limits::defaults(),
+                &wgpu_exposed_adapter.capabilities.limits,
                 &wgpu::MemoryHints::Performance,
                 family_info.queue_family_index,
                 0,
@@ -853,4 +867,27 @@ fn wgpu_to_vulkan(format: wgpu::TextureFormat) -> Option<vk::Format> {
             },
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn indirect_limits_cap_large_adapters_and_preserve_smaller_limits() {
+        let mut limits = Limits {
+            max_buffer_size: 1 << 34,
+            max_uniform_buffer_binding_size: 1 << 32,
+            max_storage_buffer_binding_size: 1 << 33,
+            ..Limits::defaults()
+        };
+        adjust_indirect_limits(&mut limits);
+        assert_eq!(limits.max_buffer_size, u64::from(u32::MAX));
+        assert_eq!(limits.max_uniform_buffer_binding_size, u64::from(u32::MAX));
+        assert_eq!(limits.max_storage_buffer_binding_size, 0xffff_fffc);
+
+        let mut small = Limits::defaults();
+        adjust_indirect_limits(&mut small);
+        assert_eq!(small, Limits::defaults());
+    }
 }
